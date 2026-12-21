@@ -1,82 +1,58 @@
-# QResPortable
+# Quick Resolution Changer
 
-Công cụ dòng lệnh gọn nhẹ viết bằng **Rust thuần (`std`, không phụ thuộc crate ngoài)** cho Windows, đóng gói thành **một tệp thực thi duy nhất (`QResPortable.exe`)** bằng cách nhúng sẵn `QRes.exe`, `MultiMonitorTool.exe` và cấu hình mặc định. Chương trình cho phép chuyển nhanh giữa nhiều độ phân giải & tần số quét (ví dụ `2560×1440 @ 240 Hz`, `1440×1440 @ 240 Hz`), lưu bố cục đa màn hình riêng theo từng cấu hình và tự động khôi phục khi thiết lập thất bại hoặc người dùng hủy thao tác.
+Công cụ dòng lệnh nhẹ cho Windows, viết bằng **Rust thuần (`std`, không phụ thuộc crate ngoài)** và đóng gói thành **một tệp thực thi duy nhất (`QuickResolutionChanger.exe`)** bằng cách nhúng sẵn `QRes.exe`, `MultiMonitorTool.exe` và cấu hình mặc định. Chương trình cho phép chuyển nhanh giữa nhiều độ phân giải và tần số quét (ví dụ `2560×1440 @ 240 Hz`, `1440×1440 @ 240 Hz`), lưu bố cục đa màn hình riêng theo từng cấu hình và tự động khôi phục khi thiết lập thất bại hoặc người dùng hủy thao tác.
+
+Dự án này trước đây có tên là `QResPortable` và tự động sao chép cấu hình/bố cục từ `%LOCALAPPDATA%\QResPortable\` khi nâng cấp.
 
 ---
 
 ## Mục lục
 
 - [Tính năng chính](#tính-năng-chính)
-- [Cách hoạt động](#cách-hoạt-động)
-- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Tải về & sử dụng nhanh](#tải-về--sử-dụng-nhanh)
   - [Menu tương tác](#menu-tương-tác)
-  - [Tham số dòng lệnh (`--check`)](#tham-số-dòng-lệnh---check)
-  - [Định dạng tệp `config.txt`](#định-dạng-tệp-configtxt)
-  - [Lưu trữ dữ liệu người dùng](#lưu-trữ-dữ-liệu-người-dùng)
+  - [Tham số dòng lệnh](#tham-số-dòng-lệnh)
+- [Cách hoạt động](#cách-hoạt-động)
+- [Định dạng config.txt & lưu trữ dữ liệu](#định-dạng-configtxt--lưu-trữ-dữ-liệu)
 - [Quy trình thiết lập lần đầu & khôi phục an toàn](#quy-trình-thiết-lập-lần-đầu--khôi-phục-an-toàn)
-- [Biên dịch từ mã nguồn](#biên-dịch-từ-mã-nguồn)
+- [Cấu trúc kho mã nguồn](#cấu-trúc-kho-mã-nguồn)
+- [Biên dịch từ mã nguồn & kiểm thử](#biên-dịch-từ-mã-nguồn--kiểm-thử)
 - [Lưu ý bản quyền công cụ nhúng](#lưu-ý-bản-quyền-công-cụ-nhúng)
 
 ---
 
 ## Tính năng chính
 
-- **Một tệp EXE di động duy nhất:** Tự giải nén các công cụ nhúng (`QRes.exe`, `MultiMonitorTool.exe`, tài liệu đi kèm) vào thư mục tạm riêng theo PID + timestamp (`%TEMP%\QRes-<pid>-<nanos>`) khi chạy và tự động xóa sạch khi thoát qua `Drop` guard (`struct Temp`).
-- **Chuyển nhanh độ phân giải + bố cục đa màn hình:** Áp dụng trực tiếp tệp bố cục `.cfg` đã lưu bằng `MultiMonitorTool.exe /LoadConfig` chỉ với 1 phím chọn chế độ.
-- **Tương thích cấu hình mặc định 1 màn hình có sẵn:** Nếu chưa lưu profile riêng cho máy hiện tại, chương trình đối chiếu chữ ký cấu hình màn hình hiện tại (bỏ qua `Width`, `Height`, `DisplayFrequency`) với preset nhúng sẵn (`1440x1440_240Hz.cfg`, `2560x1440_240Hz.cfg`) và chỉ hỏi dùng preset khi cấu hình màn hình khớp.
-- **Thiết lập có lưới an toàn (`BeforeSetup.cfg`):** Luôn sao lưu bố cục hiện tại vào `BeforeSetup.cfg` trước khi gọi `QRes.exe`, mở ngay trang cài đặt hiển thị Windows (`ms-settings:display`) để kiểm tra Hz/vị trí màn hình, và **tự động khôi phục lại bố cục cũ** nếu người dùng chọn `N` hoặc gặp lỗi trong quá trình đổi.
-- **Tùy biến danh sách chế độ dễ dàng:** Nhấn `C` để mở `%LOCALAPPDATA%\QResPortable\config.txt` bằng Notepad, lưu xong nhấn Enter là menu đọc lại ngay.
-- **Kiểm tra cập nhật từ GitHub (`K` / `--check-update`):** Gọi trực tiếp GitHub Releases API (`Section0167/qres-portable`) bằng `curl.exe` tích hợp sẵn trên Windows để đối chiếu phiên bản mới nhất, cho phép tải ngay tệp `QResPortable-vX.Y.Z.exe` mới (có kiểm tra chữ ký PE `MZ`, không ghi đè tệp đang chạy) hoặc mở trang Release.
-- **Kiểm tra nhanh không làm thay đổi màn hình (`--check`):** Chạy `QRes.exe /s` và đọc số màn hình hiện tại qua `MultiMonitorTool.exe /SaveConfig` vào thư mục tạm rồi thoát.
-
----
-
-## Cách hoạt động
-
-```text
-QResPortable.exe
-  ├── Giải nén công cụ nhúng vào %TEMP%\QRes-<pid>-<nanos> (tự xóa khi thoát)
-  ├── Đọc danh sách chế độ từ %LOCALAPPDATA%\QResPortable\config.txt
-  │   (nếu chưa có thì dùng bản CONFIG nhúng sẵn trong EXE)
-  └── Khi người dùng chọn chế độ <N> (hoặc U để thiết lập lại):
-        ├── Đã có %LOCALAPPDATA%\QResPortable\MonitorLayouts\<W>x<H>_<Hz>Hz.cfg
-        │     → Chạy MultiMonitorTool.exe /LoadConfig <profile> và thoát
-        └── Chưa có profile (hoặc chọn U để thiết lập lại):
-              1. Lưu dự phòng bố cục hiện tại → BeforeSetup.cfg (ghi qua tệp staging rồi rename)
-              2. Gọi QRes.exe /x <W> /y <H> /r <Hz>
-              3. Mở Windows Display Settings (explorer.exe ms-settings:display)
-              4. Hỏi xác nhận lưu bố cục [Y/N]:
-                 - Y → MultiMonitorTool.exe /SaveConfig → đổi tên vào <W>x<H>_<Hz>Hz.cfg
-                 - N hoặc có lỗi → MultiMonitorTool.exe /LoadConfig BeforeSetup.cfg (khôi phục ngay)
-```
-
----
-
-## Cấu trúc thư mục
-
-```text
-qres-portable/
-├── main.rs              # Mã nguồn Rust chính (275 dòng, std thuần, kèm #[test] cho parser)
-├── config.example.txt   # Mẫu tệp config.txt minh họa định dạng
-├── .gitignore
-└── README.md
-```
+- **Tệp thực thi di động duy nhất:** Tự giải nén công cụ nhúng vào thư mục tạm theo PID và timestamp (`%TEMP%\QuickResolutionChanger-<pid>-<nanos>`) khi chạy, xóa tự động khi thoát qua `Drop` guard (`struct Temp`).
+- **Chuyển nhanh độ phân giải + bố cục đa màn hình:** Áp dụng trực tiếp file `.cfg` đã lưu bằng `MultiMonitorTool.exe /LoadConfig` chỉ với 1 phím chọn chế độ.
+- **Tương thích cấu hình mặc định 1 màn hình:** Nếu chưa lưu profile riêng, chương trình đối chiếu chữ ký cấu hình màn hình hiện tại (bỏ qua `Width`, `Height`, `DisplayFrequency`) với preset nhúng sẵn (`2560x1440_240Hz.cfg`, `1440x1440_240Hz.cfg`) và chỉ hỏi dùng preset khi khớp.
+- **Thiết lập có lưới an toàn (`BeforeSetup.cfg`):** Luôn sao lưu bố cục hiện tại vào `BeforeSetup.cfg` trước khi gọi `QRes.exe`, mở ngay trang cài đặt hiển thị Windows (`ms-settings:display`) để kiểm tra Hz/vị trí màn hình, và **tự động khôi phục lại bố cục cũ** nếu người dùng chọn `N` hoặc gặp lỗi.
+- **Tùy biến danh sách chế độ dễ dàng:** Nhấn `C` để mở `%LOCALAPPDATA%\QuickResolutionChanger\config.txt` bằng Notepad, lưu xong nhấn Enter là menu đọc lại ngay.
+- **Kiểm tra cập nhật từ GitHub (`K` / `--check-update`):** Gọi GitHub Releases API (`Section0167/quick-resolution-changer`) bằng `curl.exe`, kiểm tra file PE (`MZ` + kích thước > 64 KB), tải về `QuickResolutionChanger-vX.Y.Z.exe`, fallback sang `%USERPROFILE%\Downloads`, không ghi đè file đang chạy.
+- **Kiểm tra nhanh không làm thay đổi màn hình (`--check`):** Chạy `QRes.exe /s` và đọc số màn hình hiện tại qua `MultiMonitorTool.exe /SaveConfig` vào thư mục tạm, in kết quả rồi thoát mà không sửa độ phân giải hay profile người dùng.
+- **Tự động sao chép dữ liệu khi nâng cấp:** Sao chép nguyên tử cấu hình và bố cục từ `%LOCALAPPDATA%\QResPortable\` sang `%LOCALAPPDATA%\QuickResolutionChanger\` ở lần chạy đầu tiên, giữ nguyên thư mục cũ.
 
 ---
 
 ## Tải về & sử dụng nhanh
 
-Vào mục **Releases** của repo và tải trực tiếp **`QResPortable.exe`** (chạy ngay, không cần cài đặt), hoặc tải **`QResPortable-v1.1.0-win64.zip`** nếu muốn có kèm `README.md` và `config.example.txt`.
+Vào mục **Releases** của repo và tải trực tiếp **`QuickResolutionChanger.exe`** (chạy ngay, không cần cài đặt), hoặc tải **`QuickResolutionChanger-v1.2.0-win64.zip`** nếu muốn kèm `README.md` và `config.example.txt`.
 
-> Lưu ý: Tệp `.exe` tự biên dịch chưa ký số nên Windows SmartScreen có thể hỏi xác nhận ở lần chạy đầu tiên (chọn **More info → Run anyway**).
+Đối chiếu toàn vẹn tệp tải về với `SHA256SUMS.txt` bằng PowerShell:
+
+```powershell
+Get-FileHash .\QuickResolutionChanger.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+> **SmartScreen:** Tệp `.exe` tự biên dịch chưa ký số nên Windows SmartScreen có thể yêu cầu xác nhận lần chạy đầu tiên (chọn **More info → Run anyway**).
 
 ### Menu tương tác
 
-Chạy `QResPortable.exe`:
+Chạy `QuickResolutionChanger.exe`:
 
 ```text
-  QRes Portable v1.1.0  |  Độ phân giải và bố cục
+  Quick Resolution Changer v1.2.0  |  Độ phân giải và bố cục
 
   1. 2560 x 1440  ·  240 Hz
   2. 1440 x 1440  ·  240 Hz
@@ -93,23 +69,48 @@ Chọn:
 |---|---|
 | `1`, `2`, `...` | Chuyển sang chế độ tương ứng trong danh sách (nạp profile đã lưu, hoặc vào luồng thiết lập nếu chưa có) |
 | `U` | Thiết lập lại và ghi đè bố cục cho một số chế độ đã chọn (hữu ích khi thay đổi cách sắp xếp đa màn hình) |
-| `C` | Tạo (nếu chưa có) và mở `%LOCALAPPDATA%\QResPortable\config.txt` bằng Notepad để thêm/sửa chế độ |
+| `C` | Tạo (nếu chưa có) và mở `%LOCALAPPDATA%\QuickResolutionChanger\config.txt` bằng Notepad để thêm/sửa chế độ |
 | `R` | Khôi phục bố cục đã sao lưu trước lần thiết lập gần nhất (`BeforeSetup.cfg`, có hỏi xác nhận `[Y/N]`) |
-| `K` | Kiểm tra phiên bản mới trên GitHub Releases, tải tệp `.exe` mới hoặc mở trang Release |
+| `K` | Kiểm tra phiên bản mới trên GitHub Releases, tải file `.exe` mới hoặc mở trang Release |
 | `0` | Thoát chương trình |
 
-### Tham số dòng lệnh (`--check`, `--check-update`)
+### Tham số dòng lệnh
 
 ```powershell
-.\QResPortable.exe --check
-.\QResPortable.exe --check-update
+.\QuickResolutionChanger.exe --check
+.\QuickResolutionChanger.exe --check-update
 ```
 
-Kiểm tra nhanh khả năng giải nén và thực thi của `QRes.exe /s` + `MultiMonitorTool.exe /SaveConfig` rồi in ra số lượng màn hình phát hiện được (`Màn hình: <N>`). Không thay đổi độ phân giải hay ghi đè profile người dùng.
+- `--check`: Kiểm tra nhanh khả năng giải nén và thực thi của `QRes.exe /s` + `MultiMonitorTool.exe /SaveConfig`, in số màn hình phát hiện (`Màn hình: <N>`). Không thay đổi độ phân giải hay ghi đè profile.
+- `--check-update`: Kiểm tra phiên bản mới nhất từ GitHub Releases API, hiển thị thông báo cập nhật nếu có.
 
-### Định dạng tệp `config.txt`
+---
 
-Mỗi dòng hợp lệ gồm 4 trường phân tách bằng ký tự `|` (`Nhãn hiển thị | Rộng | Cao | Tần số quét Hz`). Hỗ trợ BOM UTF-8, dòng trống và dòng chú thích bắt đầu bằng `#`:
+## Cách hoạt động
+
+```text
+QuickResolutionChanger.exe
+  ├── Giải nén công cụ nhúng vào %TEMP%\QuickResolutionChanger-<pid>-<nanos>
+  │     (tự xóa khi thoát qua Drop guard)
+  ├── Đọc danh sách chế độ từ %LOCALAPPDATA%\QuickResolutionChanger\config.txt
+  │     (nếu chưa có thì dùng bản CONFIG nhúng sẵn trong EXE)
+  └── Khi người dùng chọn chế độ <N> (hoặc U để thiết lập lại):
+        ├── Đã có %LOCALAPPDATA%\QuickResolutionChanger\MonitorLayouts\<W>x<H>_<Hz>Hz.cfg
+        │     → Chạy MultiMonitorTool.exe /LoadConfig <profile> và thoát
+        └── Chưa có profile (hoặc chọn U để thiết lập lại):
+              1. Lưu dự phòng bố cục hiện tại → BeforeSetup.cfg
+              2. Gọi QRes.exe /x <W> /y <H> /r <Hz>
+              3. Mở Windows Display Settings (explorer.exe ms-settings:display)
+              4. Hỏi xác nhận lưu bố cục [Y/N]:
+                   Y → MultiMonitorTool.exe /SaveConfig → ghi tên vào <W>x<H>_<Hz>Hz.cfg
+                   N hoặc lỗi → MultiMonitorTool.exe /LoadConfig BeforeSetup.cfg
+```
+
+---
+
+## Định dạng config.txt & lưu trữ dữ liệu
+
+Mỗi dòng hợp lệ gồm 4 trường phân tách bằng ký tự `|` (`Nhãn hiển thị | Rộng | Cao | Tần số quét (Hz)`). Hỗ trợ BOM UTF-8, dòng trống và dòng chú thích bắt đầu bằng `#`:
 
 ```text
 # Tên hiển thị | Chiều rộng | Chiều cao | Tần số quét (Hz)
@@ -118,18 +119,15 @@ Mỗi dòng hợp lệ gồm 4 trường phân tách bằng ký tự `|` (`Nhãn
 1800 x 1440 | 1800 | 1440 | 240
 ```
 
-Quy tắc kiểm tra hợp lệ của parser (`parse()` trong `main.rs`):
+**Quy tắc parser (`parse()` trong `main.rs`):**
 - Phải có đúng 4 cột, cột tên không được rỗng.
 - 3 cột số phải là số nguyên dương (`u32 > 0`).
-- Tệp cấu hình không được trống hoàn toàn (ít nhất 1 chế độ hợp lệ).
-- Nếu sai cú pháp, chương trình báo rõ số dòng bị lỗi (`Kiểm tra dòng <n> trong config.txt`) và vẫn giữ menu để nhấn `C` sửa lại.
+- File cấu hình không được trống hoàn toàn (ít nhất 1 chế độ hợp lệ).
+- Nếu sai cú pháp, báo rõ số dòng bị lỗi (`Kiểm tra dòng <n>`) và vẫn giữ menu để sửa.
 
-### Lưu trữ dữ liệu người dùng
-
-Tất cả cấu hình và bố cục riêng của máy được tách khỏi tệp `.exe` và lưu tại:
-
+**Lưu trữ dữ liệu:**
 ```text
-%LOCALAPPDATA%\QResPortable\
+%LOCALAPPDATA%\QuickResolutionChanger\
 ├── config.txt
 └── MonitorLayouts\
     ├── BeforeSetup.cfg
@@ -137,6 +135,9 @@ Tất cả cấu hình và bố cục riêng của máy được tách khỏi t�
     ├── 1440x1440_240Hz.cfg
     └── <W>x<H>_<Hz>Hz.cfg
 ```
+
+> [!NOTE]
+> Khi nâng cấp từ `QResPortable` (`v1.0.0`, `v1.1.0`), chương trình tự động sao chép toàn bộ cấu hình từ `%LOCALAPPDATA%\QResPortable\` sang `%LOCALAPPDATA%\QuickResolutionChanger\`. Thư mục cũ được giữ lại, không bị xóa.
 
 ---
 
@@ -155,7 +156,19 @@ Khi chạy trên máy có cấu hình màn hình mới (chưa khớp với prese
 
 ---
 
-## Biên dịch từ mã nguồn
+## Cấu trúc kho mã nguồn
+
+```text
+quick-resolution-changer/
+├── .gitignore
+├── README.md
+├── config.example.txt
+└── main.rs
+```
+
+---
+
+## Biên dịch từ mã nguồn & kiểm thử
 
 ### Yêu cầu trước khi build
 
@@ -174,12 +187,20 @@ assets/
     └── 2560x1440_240Hz.cfg
 ```
 
-*(Các tệp `.exe` của bên thứ ba không được commit vào kho mã nguồn này; thư mục `assets/` đã được thêm vào `.gitignore`.)*
+*(Các file `.exe` của bên thứ ba không được commit vào kho mã nguồn này; thư mục `assets/` đã được thêm vào `.gitignore`.)*
 
 ### Lệnh biên dịch bằng `rustc` (Windows MSVC)
 
+Bản tiêu chuẩn:
+
 ```powershell
-rustc -O main.rs -o QResPortable.exe
+rustc -O main.rs -o QuickResolutionChanger.exe
+```
+
+Bản phát hành sạch (bỏ thông tin debug và ký hiệu):
+
+```powershell
+rustc -O -C debuginfo=0 -C strip=symbols main.rs -o QuickResolutionChanger.exe
 ```
 
 ### Chạy unit test cho parser `config.txt`
@@ -194,7 +215,8 @@ rustc --test main.rs -o tests.exe
 ## Lưu ý bản quyền công cụ nhúng
 
 Repo này chỉ lưu mã nguồn phần vỏ điều phối bằng Rust (`main.rs`). Hai công cụ nhị phân được nhúng khi đóng gói thuộc bản quyền của tác giả tương ứng:
-- **QRes** (Anders Kjersem)
-- **MultiMonitorTool** (NirSoft)
 
-Vui lòng tải trực tiếp từ nguồn chính thức của tác giả và tuân thủ điều khoản sử dụng khi tự đóng gói lại tệp thực thi.
+- **QRes** (Anders Kjersem)
+- **MultiMonitorTool** (NirSoft, [nirsoft.net](https://www.nirsoft.net))
+
+Vui lòng tải trực tiếp từ nguồn chính thức của tác giả và tuân thủ điều khoản sử dụng khi tự đóng gói lại file thực thi.

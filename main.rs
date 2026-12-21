@@ -7,10 +7,13 @@ use std::{
     time::SystemTime,
 };
 type Result<T> = io::Result<T>;
-const VERSION: &str = "1.1.0";
-const REPO_URL: &str = "https://github.com/Section0167/qres-portable";
-const RELEASE_API: &str = "https://api.github.com/repos/Section0167/qres-portable/releases/latest";
-const RELEASES_PAGE: &str = "https://github.com/Section0167/qres-portable/releases/latest";
+const APP_NAME: &str = "Quick Resolution Changer";
+const APP_ID: &str = "QuickResolutionChanger";
+const LEGACY_APP_ID: &str = "QResPortable";
+const VERSION: &str = "1.2.0";
+const REPO_URL: &str = "https://github.com/Section0167/quick-resolution-changer";
+const RELEASE_API: &str = "https://api.github.com/repos/Section0167/quick-resolution-changer/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/Section0167/quick-resolution-changer/releases/latest";
 macro_rules! asset {
     ($name:literal) => {
         include_bytes!(concat!("assets/", $name))
@@ -122,7 +125,7 @@ fn check_update(interactive: bool) -> Result<()> {
             "-H",
             "Accept: application/vnd.github+json",
             "-H",
-            &format!("User-Agent: QResPortable/{VERSION}"),
+            &format!("User-Agent: {APP_ID}/{VERSION}"),
             RELEASE_API,
         ])
         .output();
@@ -173,7 +176,7 @@ fn check_update(interactive: bool) -> Result<()> {
                 println!("Không thấy tệp .exe trong Release. Mở: {html_url}");
                 return Ok(());
             };
-            let file_name = format!("QResPortable-v{latest}.exe");
+            let file_name = format!("{APP_ID}-v{latest}.exe");
             let mut dest = env::current_exe()
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.join(&file_name)))
@@ -185,7 +188,7 @@ fn check_update(interactive: bool) -> Result<()> {
                     "--max-time",
                     "60",
                     "-H",
-                    &format!("User-Agent: QResPortable/{VERSION}"),
+                    &format!("User-Agent: {APP_ID}/{VERSION}"),
                     "-o",
                 ])
                 .arg(&staging)
@@ -207,7 +210,7 @@ fn check_update(interactive: bool) -> Result<()> {
                             "--max-time",
                             "60",
                             "-H",
-                            &format!("User-Agent: QResPortable/{VERSION}"),
+                            &format!("User-Agent: {APP_ID}/{VERSION}"),
                             "-o",
                         ])
                         .arg(&dest)
@@ -219,6 +222,7 @@ fn check_update(interactive: bool) -> Result<()> {
                             .unwrap_or(false)
                     {
                         println!("Đã tải bản mới về: {}", dest.display());
+                        println!("Đóng cửa sổ này và chạy tệp mới (hoặc thay thế {APP_ID}.exe cũ).");
                         return Ok(());
                     }
                     let _ = fs::remove_file(&dest);
@@ -228,7 +232,7 @@ fn check_update(interactive: bool) -> Result<()> {
             }
             fs::rename(&staging, &dest)?;
             println!("Đã tải bản mới về: {}", dest.display());
-            println!("Đóng cửa sổ này và chạy tệp mới (hoặc thay thế QResPortable.exe cũ).");
+            println!("Đóng cửa sổ này và chạy tệp mới (hoặc thay thế {APP_ID}.exe cũ).");
         }
         _ => {}
     }
@@ -278,12 +282,65 @@ fn parse(s: &str) -> Result<Vec<(&str, [u32; 3])>> {
     }
     Ok(modes)
 }
+fn copy_dir_files(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_file() {
+            if let Some(name) = path.file_name() {
+                fs::copy(&path, dst.join(name))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_data_dir(local_app_data: &Path) -> Result<(PathBuf, bool)> {
+    let root = local_app_data.join(APP_ID);
+    if root.try_exists()? {
+        return Ok((root, false));
+    }
+    let legacy = local_app_data.join(LEGACY_APP_ID);
+    if legacy.is_dir() {
+        let stage = local_app_data.join(format!(
+            "{APP_ID}-migrate-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let migrate = || -> Result<()> {
+            fs::create_dir_all(stage.join("MonitorLayouts"))?;
+            let legacy_cfg = legacy.join("config.txt");
+            if legacy_cfg.is_file() {
+                fs::copy(&legacy_cfg, stage.join("config.txt"))?;
+            }
+            let legacy_layouts = legacy.join("MonitorLayouts");
+            if legacy_layouts.is_dir() {
+                copy_dir_files(&legacy_layouts, &stage.join("MonitorLayouts"))?;
+            }
+            fs::rename(&stage, &root)?;
+            Ok(())
+        };
+        match migrate() {
+            Ok(()) => return Ok((root, true)),
+            Err(e) => {
+                let _ = fs::remove_dir_all(&stage);
+                eprintln!("Cảnh báo: không sao chép được dữ liệu cũ từ {LEGACY_APP_ID} ({e}).");
+            }
+        }
+    }
+    Ok((root, false))
+}
+
 fn main_inner() -> Result<()> {
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-update")) {
         return check_update(false);
     }
     let tmp = env::temp_dir().join(format!(
-        "QRes-{}-{}",
+        "{APP_ID}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -307,12 +364,15 @@ fn main_inner() -> Result<()> {
         );
         return Ok(());
     }
-    let root = PathBuf::from(
+    let local_app_data = PathBuf::from(
         env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::other("Thiếu LOCALAPPDATA"))?,
-    )
-    .join("QResPortable");
+    );
+    let (root, migrated) = resolve_data_dir(&local_app_data)?;
     let profiles = root.join("MonitorLayouts");
     fs::create_dir_all(&profiles)?;
+    if migrated {
+        println!("Đã sao chép cấu hình và bố cục từ {LEGACY_APP_ID} sang {APP_ID}.");
+    }
     let config = root.join("config.txt");
     loop {
         let data = if config.try_exists()? {
@@ -320,7 +380,7 @@ fn main_inner() -> Result<()> {
         } else {
             String::from_utf8_lossy(CONFIG).into_owned()
         };
-        println!("\n  QRes Portable v{VERSION}  |  Độ phân giải và bố cục\n");
+        println!("\n  {APP_NAME} v{VERSION}  |  Độ phân giải và bố cục\n");
         let modes = parse(&data).unwrap_or_else(|e| {
             println!("{e}");
             vec![]
@@ -467,13 +527,66 @@ fn config() {
 }
 #[test]
 fn semver_and_json() {
-    assert_eq!(cmp_semver("v1.2.0", "1.1.0"), Ordering::Greater);
-    assert_eq!(cmp_semver("1.1.0", "v1.1.0"), Ordering::Equal);
-    assert_eq!(cmp_semver("1.0.9", "1.1.0"), Ordering::Less);
-    let sample = r#"{"tag_name":"v1.2.0","html_url":"https://github.com/Section0167/qres-portable/releases/tag/v1.2.0","assets":[{"browser_download_url":"https://github.com/Section0167/qres-portable/releases/download/v1.2.0/QResPortable.exe"}]}"#;
-    assert_eq!(json_strings(sample, "tag_name"), vec!["v1.2.0"]);
+    assert_eq!(cmp_semver("v1.3.0", "1.2.0"), Ordering::Greater);
+    assert_eq!(cmp_semver("1.2.0", "v1.2.0"), Ordering::Equal);
+    assert_eq!(cmp_semver("1.1.9", "1.2.0"), Ordering::Less);
+    let sample = r#"{"tag_name":"v1.3.0","html_url":"https://github.com/Section0167/quick-resolution-changer/releases/tag/v1.3.0","assets":[{"browser_download_url":"https://github.com/Section0167/quick-resolution-changer/releases/download/v1.3.0/something.zip"},{"browser_download_url":"https://github.com/Section0167/quick-resolution-changer/releases/download/v1.3.0/QuickResolutionChanger.exe"}]}"#;
+    assert_eq!(json_strings(sample, "tag_name"), vec!["v1.3.0"]);
     assert_eq!(
         find_exe_download_url(sample).as_deref(),
-        Some("https://github.com/Section0167/qres-portable/releases/download/v1.2.0/QResPortable.exe")
+        Some("https://github.com/Section0167/quick-resolution-changer/releases/download/v1.3.0/QuickResolutionChanger.exe")
     );
+    let wrong_repo = r#"{"tag_name":"v1.0.0","html_url":"https://github.com/wrong/repo/releases/tag/v1.0.0","assets":[{"browser_download_url":"https://github.com/wrong/repo/releases/download/v1.0.0/file.exe"}]}"#;
+    assert_eq!(find_exe_download_url(wrong_repo), None);
+}
+#[test]
+fn legacy_data_migration() {
+    let unique = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = env::temp_dir().join(format!(
+        "qrc-migration-test-{}-{}",
+        std::process::id(),
+        unique
+    ));
+    let _guard = Temp(base.clone());
+
+    let legacy = base.join(LEGACY_APP_ID);
+    let legacy_layouts = legacy.join("MonitorLayouts");
+    fs::create_dir_all(&legacy_layouts).unwrap();
+    let cfg_bytes = b"2560 x 1440 | 2560 | 1440 | 240\n";
+    let layout_bytes = b"[Monitor0]\nWidth=2560\nHeight=1440\nDisplayFrequency=240\n";
+    fs::write(legacy.join("config.txt"), cfg_bytes).unwrap();
+    fs::write(legacy_layouts.join("2560x1440_240Hz.cfg"), layout_bytes).unwrap();
+
+    // Case 1: legacy exists, new dir absent -> atomic copy, legacy untouched
+    let (root, migrated) = resolve_data_dir(&base).unwrap();
+    assert_eq!(root, base.join(APP_ID));
+    assert!(migrated);
+    assert_eq!(fs::read(root.join("config.txt")).unwrap(), cfg_bytes);
+    assert_eq!(
+        fs::read(root.join("MonitorLayouts").join("2560x1440_240Hz.cfg")).unwrap(),
+        layout_bytes
+    );
+    assert_eq!(fs::read(legacy.join("config.txt")).unwrap(), cfg_bytes);
+    assert_eq!(
+        fs::read(legacy_layouts.join("2560x1440_240Hz.cfg")).unwrap(),
+        layout_bytes
+    );
+
+    // Case 2: new dir already exists -> do not overwrite
+    let modified = b"1920 x 1080 | 1920 | 1080 | 240\n";
+    fs::write(root.join("config.txt"), modified).unwrap();
+    let (root2, migrated2) = resolve_data_dir(&base).unwrap();
+    assert_eq!(root2, root);
+    assert!(!migrated2);
+    assert_eq!(fs::read(root2.join("config.txt")).unwrap(), modified);
+
+    // Case 3: fresh base with no legacy dir
+    let fresh = base.join("fresh");
+    fs::create_dir_all(&fresh).unwrap();
+    let (fresh_root, fresh_migrated) = resolve_data_dir(&fresh).unwrap();
+    assert_eq!(fresh_root, fresh.join(APP_ID));
+    assert!(!fresh_migrated);
 }
