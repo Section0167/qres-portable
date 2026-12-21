@@ -1,0 +1,20 @@
+# Compiled binaries & debug symbols
+*.exe
+*.pdb
+*.lib
+*.exp
+/target/
+/assets/
+
+# Local QA & simulation harnesses (not shipped in repo)
+mock.rs
+simulation.rs
+QA */
+simulation */
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
