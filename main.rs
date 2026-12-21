@@ -1,4 +1,5 @@
 use std::{
+    cmp::Ordering,
     env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -6,6 +7,10 @@ use std::{
     time::SystemTime,
 };
 type Result<T> = io::Result<T>;
+const VERSION: &str = "1.1.0";
+const REPO_URL: &str = "https://github.com/Section0167/qres-portable";
+const RELEASE_API: &str = "https://api.github.com/repos/Section0167/qres-portable/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/Section0167/qres-portable/releases/latest";
 macro_rules! asset {
     ($name:literal) => {
         include_bytes!(concat!("assets/", $name))
@@ -43,6 +48,191 @@ fn ask(prompt: &str) -> Result<String> {
         return Ok("0".into());
     }
     Ok(s.trim().to_uppercase())
+}
+fn system32(bin: &str) -> PathBuf {
+    PathBuf::from(env::var_os("SystemRoot").unwrap_or_default())
+        .join("System32")
+        .join(bin)
+}
+fn parse_semver(v: &str) -> [u32; 3] {
+    let mut out = [0u32; 3];
+    for (slot, part) in out
+        .iter_mut()
+        .zip(v.trim().trim_start_matches(['v', 'V']).split('.'))
+    {
+        let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+        *slot = digits.parse().unwrap_or(0);
+    }
+    out
+}
+fn cmp_semver(a: &str, b: &str) -> Ordering {
+    parse_semver(a).cmp(&parse_semver(b))
+}
+fn json_strings<'a>(body: &'a str, key: &str) -> Vec<String> {
+    let needle = format!("\"{key}\"");
+    let mut out = vec![];
+    let mut rest = body;
+    while let Some(pos) = rest.find(&needle) {
+        rest = &rest[pos + needle.len()..];
+        let trimmed = rest.trim_start();
+        let Some(after_colon) = trimmed.strip_prefix(':') else {
+            continue;
+        };
+        let after_ws = after_colon.trim_start();
+        let Some(mut s) = after_ws.strip_prefix('"') else {
+            continue;
+        };
+        let mut val = String::new();
+        let mut esc = false;
+        let mut ended = false;
+        for (idx, ch) in s.char_indices() {
+            if esc {
+                val.push(ch);
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                s = &s[idx + 1..];
+                ended = true;
+                break;
+            } else {
+                val.push(ch);
+            }
+        }
+        if ended {
+            out.push(val);
+            rest = s;
+        }
+    }
+    out
+}
+fn find_exe_download_url(body: &str) -> Option<String> {
+    let prefix = format!("{REPO_URL}/releases/download/");
+    json_strings(body, "browser_download_url")
+        .into_iter()
+        .find(|u| u.starts_with(&prefix) && u.ends_with(".exe"))
+}
+fn check_update(interactive: bool) -> Result<()> {
+    println!("Đang kiểm tra cập nhật trên GitHub (hiện tại v{VERSION})...");
+    let output = Command::new(system32("curl.exe"))
+        .args([
+            "-fsSL",
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            &format!("User-Agent: QResPortable/{VERSION}"),
+            RELEASE_API,
+        ])
+        .output();
+    let Ok(out) = output else {
+        println!("Không gọi được curl.exe. Mở thủ công: {RELEASES_PAGE}");
+        return Ok(());
+    };
+    if !out.status.success() {
+        println!(
+            "Không kết nối được GitHub ({}). Mở thủ công: {RELEASES_PAGE}",
+            out.status
+        );
+        return Ok(());
+    }
+    let body = String::from_utf8_lossy(&out.stdout);
+    let Some(raw_tag) = json_strings(&body, "tag_name").into_iter().next() else {
+        println!("Không đọc được phiên bản mới. Mở thủ công: {RELEASES_PAGE}");
+        return Ok(());
+    };
+    let latest = raw_tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let html_url = json_strings(&body, "html_url")
+        .into_iter()
+        .find(|u| u.starts_with(&format!("{REPO_URL}/releases/")))
+        .unwrap_or_else(|| RELEASES_PAGE.to_string());
+    if cmp_semver(&latest, VERSION) != Ordering::Greater {
+        println!("Đang dùng bản mới nhất (v{VERSION}).");
+        return Ok(());
+    }
+    println!("Có bản mới: v{latest} (hiện tại: v{VERSION})");
+    println!("Trang phát hành: {html_url}");
+    if !interactive {
+        return Ok(());
+    }
+    let exe_url = find_exe_download_url(&body);
+    let prompt = if exe_url.is_some() {
+        "Tải bản mới (D), mở trang Release (O) hay bỏ qua (N)? [D/O/N]"
+    } else {
+        "Mở trang Release để tải (O) hay bỏ qua (N)? [O/N]"
+    };
+    match ask(prompt)?.as_str() {
+        "O" => {
+            let _ = Command::new(system32("rundll32.exe"))
+                .args(["url.dll,FileProtocolHandler", &html_url])
+                .spawn();
+        }
+        "D" => {
+            let Some(url) = exe_url else {
+                println!("Không thấy tệp .exe trong Release. Mở: {html_url}");
+                return Ok(());
+            };
+            let file_name = format!("QResPortable-v{latest}.exe");
+            let mut dest = env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join(&file_name)))
+                .unwrap_or_else(|| PathBuf::from(&file_name));
+            let staging = dest.with_extension("exe.part");
+            let dl = Command::new(system32("curl.exe"))
+                .args([
+                    "-fsSL",
+                    "--max-time",
+                    "60",
+                    "-H",
+                    &format!("User-Agent: QResPortable/{VERSION}"),
+                    "-o",
+                ])
+                .arg(&staging)
+                .arg(&url)
+                .status();
+            let ok = match dl {
+                Ok(st) if st.success() => fs::read(&staging)
+                    .map(|b| b.len() > 65536 && b.starts_with(b"MZ"))
+                    .unwrap_or(false),
+                _ => false,
+            };
+            if !ok {
+                let _ = fs::remove_file(&staging);
+                if let Some(profile) = env::var_os("USERPROFILE") {
+                    dest = PathBuf::from(profile).join("Downloads").join(&file_name);
+                    let dl2 = Command::new(system32("curl.exe"))
+                        .args([
+                            "-fsSL",
+                            "--max-time",
+                            "60",
+                            "-H",
+                            &format!("User-Agent: QResPortable/{VERSION}"),
+                            "-o",
+                        ])
+                        .arg(&dest)
+                        .arg(&url)
+                        .status();
+                    if matches!(dl2, Ok(st) if st.success())
+                        && fs::read(&dest)
+                            .map(|b| b.len() > 65536 && b.starts_with(b"MZ"))
+                            .unwrap_or(false)
+                    {
+                        println!("Đã tải bản mới về: {}", dest.display());
+                        return Ok(());
+                    }
+                    let _ = fs::remove_file(&dest);
+                }
+                println!("Tải bản mới thất bại. Mở thủ công: {html_url}");
+                return Ok(());
+            }
+            fs::rename(&staging, &dest)?;
+            println!("Đã tải bản mới về: {}", dest.display());
+            println!("Đóng cửa sổ này và chạy tệp mới (hoặc thay thế QResPortable.exe cũ).");
+        }
+        _ => {}
+    }
+    Ok(())
 }
 fn run(dir: &Path, name: &str, args: &[&str], file: Option<&Path>) -> Result<()> {
     let mut c = Command::new(dir.join(name));
@@ -89,6 +279,9 @@ fn parse(s: &str) -> Result<Vec<(&str, [u32; 3])>> {
     Ok(modes)
 }
 fn main_inner() -> Result<()> {
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-update")) {
+        return check_update(false);
+    }
     let tmp = env::temp_dir().join(format!(
         "QRes-{}-{}",
         std::process::id(),
@@ -127,7 +320,7 @@ fn main_inner() -> Result<()> {
         } else {
             String::from_utf8_lossy(CONFIG).into_owned()
         };
-        println!("\n  QRes Portable  |  Độ phân giải và bố cục\n");
+        println!("\n  QRes Portable v{VERSION}  |  Độ phân giải và bố cục\n");
         let modes = parse(&data).unwrap_or_else(|e| {
             println!("{e}");
             vec![]
@@ -135,21 +328,20 @@ fn main_inner() -> Result<()> {
         for (i, (label, [_, _, hz])) in modes.iter().enumerate() {
             println!("  {}. {label}  ·  {hz} Hz", i + 1);
         }
-        println!("\n  U. Thiết lập lại bố cục\n  C. Sửa cấu hình\n  R. Khôi phục trước khi thiết lập\n  0. Thoát");
+        println!("\n  U. Thiết lập lại bố cục\n  C. Sửa cấu hình\n  R. Khôi phục trước khi thiết lập\n  K. Kiểm tra cập nhật (GitHub)\n  0. Thoát");
         let mut choice = ask("Chọn:")?;
         let backup = profiles.join("BeforeSetup.cfg");
         match choice.as_str() {
             "0" => return Ok(()),
+            "K" => {
+                check_update(true)?;
+                continue;
+            }
             "C" => {
                 if !config.try_exists()? {
                     fs::write(&config, CONFIG)?;
                 }
-                Command::new(
-                    PathBuf::from(env::var_os("SystemRoot").unwrap_or_default())
-                        .join("System32/notepad.exe"),
-                )
-                .arg(&config)
-                .spawn()?;
+                Command::new(system32("notepad.exe")).arg(&config).spawn()?;
                 ask("Lưu file rồi nhấn Enter để đọc lại.")?;
                 continue;
             }
@@ -272,4 +464,16 @@ fn config() {
     for s in ["", "#", "test|1|0|3", "a|1|2|3&start", "x|2|3"] {
         assert!(parse(s).is_err())
     }
+}
+#[test]
+fn semver_and_json() {
+    assert_eq!(cmp_semver("v1.2.0", "1.1.0"), Ordering::Greater);
+    assert_eq!(cmp_semver("1.1.0", "v1.1.0"), Ordering::Equal);
+    assert_eq!(cmp_semver("1.0.9", "1.1.0"), Ordering::Less);
+    let sample = r#"{"tag_name":"v1.2.0","html_url":"https://github.com/Section0167/qres-portable/releases/tag/v1.2.0","assets":[{"browser_download_url":"https://github.com/Section0167/qres-portable/releases/download/v1.2.0/QResPortable.exe"}]}"#;
+    assert_eq!(json_strings(sample, "tag_name"), vec!["v1.2.0"]);
+    assert_eq!(
+        find_exe_download_url(sample).as_deref(),
+        Some("https://github.com/Section0167/qres-portable/releases/download/v1.2.0/QResPortable.exe")
+    );
 }

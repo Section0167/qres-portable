@@ -27,6 +27,7 @@ Công cụ dòng lệnh gọn nhẹ viết bằng **Rust thuần (`std`, không 
 - **Tương thích cấu hình mặc định 1 màn hình có sẵn:** Nếu chưa lưu profile riêng cho máy hiện tại, chương trình đối chiếu chữ ký cấu hình màn hình hiện tại (bỏ qua `Width`, `Height`, `DisplayFrequency`) với preset nhúng sẵn (`1440x1440_240Hz.cfg`, `2560x1440_240Hz.cfg`) và chỉ hỏi dùng preset khi cấu hình màn hình khớp.
 - **Thiết lập có lưới an toàn (`BeforeSetup.cfg`):** Luôn sao lưu bố cục hiện tại vào `BeforeSetup.cfg` trước khi gọi `QRes.exe`, mở ngay trang cài đặt hiển thị Windows (`ms-settings:display`) để kiểm tra Hz/vị trí màn hình, và **tự động khôi phục lại bố cục cũ** nếu người dùng chọn `N` hoặc gặp lỗi trong quá trình đổi.
 - **Tùy biến danh sách chế độ dễ dàng:** Nhấn `C` để mở `%LOCALAPPDATA%\QResPortable\config.txt` bằng Notepad, lưu xong nhấn Enter là menu đọc lại ngay.
+- **Kiểm tra cập nhật từ GitHub (`K` / `--check-update`):** Gọi trực tiếp GitHub Releases API (`Section0167/qres-portable`) bằng `curl.exe` tích hợp sẵn trên Windows để đối chiếu phiên bản mới nhất, cho phép tải ngay tệp `QResPortable-vX.Y.Z.exe` mới (có kiểm tra chữ ký PE `MZ`, không ghi đè tệp đang chạy) hoặc mở trang Release.
 - **Kiểm tra nhanh không làm thay đổi màn hình (`--check`):** Chạy `QRes.exe /s` và đọc số màn hình hiện tại qua `MultiMonitorTool.exe /SaveConfig` vào thư mục tạm rồi thoát.
 
 ---
@@ -66,7 +67,7 @@ qres-portable/
 
 ## Tải về & sử dụng nhanh
 
-Vào mục **Releases** của repo và tải trực tiếp **`QResPortable.exe`** (chạy ngay, không cần cài đặt), hoặc tải **`QResPortable-v1.0.0-win64.zip`** nếu muốn có kèm `README.md` và `config.example.txt`.
+Vào mục **Releases** của repo và tải trực tiếp **`QResPortable.exe`** (chạy ngay, không cần cài đặt), hoặc tải **`QResPortable-v1.1.0-win64.zip`** nếu muốn có kèm `README.md` và `config.example.txt`.
 
 > Lưu ý: Tệp `.exe` tự biên dịch chưa ký số nên Windows SmartScreen có thể hỏi xác nhận ở lần chạy đầu tiên (chọn **More info → Run anyway**).
 
@@ -75,7 +76,7 @@ Vào mục **Releases** của repo và tải trực tiếp **`QResPortable.exe`*
 Chạy `QResPortable.exe`:
 
 ```text
-  QRes Portable  |  Độ phân giải và bố cục
+  QRes Portable v1.1.0  |  Độ phân giải và bố cục
 
   1. 2560 x 1440  ·  240 Hz
   2. 1440 x 1440  ·  240 Hz
@@ -83,6 +84,7 @@ Chạy `QResPortable.exe`:
   U. Thiết lập lại bố cục
   C. Sửa cấu hình
   R. Khôi phục trước khi thiết lập
+  K. Kiểm tra cập nhật (GitHub)
   0. Thoát
 Chọn:
 ```
@@ -93,12 +95,14 @@ Chọn:
 | `U` | Thiết lập lại và ghi đè bố cục cho một số chế độ đã chọn (hữu ích khi thay đổi cách sắp xếp đa màn hình) |
 | `C` | Tạo (nếu chưa có) và mở `%LOCALAPPDATA%\QResPortable\config.txt` bằng Notepad để thêm/sửa chế độ |
 | `R` | Khôi phục bố cục đã sao lưu trước lần thiết lập gần nhất (`BeforeSetup.cfg`, có hỏi xác nhận `[Y/N]`) |
+| `K` | Kiểm tra phiên bản mới trên GitHub Releases, tải tệp `.exe` mới hoặc mở trang Release |
 | `0` | Thoát chương trình |
 
-### Tham số dòng lệnh (`--check`)
+### Tham số dòng lệnh (`--check`, `--check-update`)
 
 ```powershell
 .\QResPortable.exe --check
+.\QResPortable.exe --check-update
 ```
 
 Kiểm tra nhanh khả năng giải nén và thực thi của `QRes.exe /s` + `MultiMonitorTool.exe /SaveConfig` rồi in ra số lượng màn hình phát hiện được (`Màn hình: <N>`). Không thay đổi độ phân giải hay ghi đè profile người dùng.
